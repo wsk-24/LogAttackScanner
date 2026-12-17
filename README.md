@@ -19,6 +19,8 @@
 - **ประเมินผลจาก HTTP status** บอกว่าการโจมตีครั้งไหน "อาจสำเร็จ" (server ตอบ 2xx) และครั้งไหนล้มเหลว
 - **อธิบายทุกรายการ** ว่าคืออะไร ผลกระทบถ้าสำเร็จ และวิธีป้องกัน/แก้ไข สลับไทย/อังกฤษได้ทันที
 - ส่งออกรายงาน **HTML** (ส่งต่อทีม) และ **CSV** (เปิดใน Excel)
+- **สแกนหลายไฟล์พร้อมกัน** เลือกหลายไฟล์ เลือกทั้งโฟลเดอร์ (รวมโฟลเดอร์ย่อย เช่น `W3SVC1`, `W3SVC2`) หรือลากมาวางทีละหลายไฟล์ก็ได้ ผสม IIS กับ Apache/Nginx ในการสแกนเดียวได้ และรายงานมีสรุปแยกรายไฟล์
+- วิเคราะห์พฤติกรรมของ IP ข้ามไฟล์ เช่น brute force ที่คร่อมวัน/คร่อมไฟล์ก็ยังตรวจพบ
 - อ่าน log ขนาดใหญ่แบบ streaming และเปิดไฟล์ที่ IIS กำลังเขียนอยู่ได้
 
 ### วิธีใช้
@@ -64,6 +66,8 @@
 - **Outcome from HTTP status**: flags attacks that *possibly succeeded* (2xx) vs. failed
 - **Every finding explained**: what it is, impact if successful, and how to fix it; switch Thai/English instantly
 - Export **HTML** reports and **CSV**
+- **Multi-file scanning**: select many files, a whole folder (recursive, e.g. all `W3SVC*` sites) or drop several at once; IIS and Apache/Nginx can be mixed in one scan, with a per-file breakdown in the report
+- Per-IP behaviour is analysed across files, so brute force spanning days/files is still caught
 - Streams large logs and can read files IIS is still writing
 
 ### Usage
@@ -93,9 +97,10 @@ Try it with the fictional sample [`samples/u_ex261215.log`](samples/u_ex261215.l
 
 ### Command line
 ```powershell
-LogAttackScanner.exe --report [--en] report.html C:\inetpub\logs\LogFiles\W3SVC1
+LogAttackScanner.exe --report [--en] report.html C:\inetpub\logs\LogFiles
+LogAttackScanner.exe --report report.html u_ex261215.log u_ex261216.log D:\nginx\access.log
 ```
-Writes an HTML report for the given files or folders. Exit code `1` means high-severity attacks were answered with 2xx; `0` means none. Handy for a daily Scheduled Task.
+Writes one HTML report for any number of files and/or folders (`*.log`, `*.txt`, recursive). Exit code `1` means high-severity attacks were answered with 2xx; `0` means none. Handy for a daily Scheduled Task.
 
 GUI options: `LogAttackScanner.exe [--en] [--tab N] <files or folders>` opens and scans immediately.
 

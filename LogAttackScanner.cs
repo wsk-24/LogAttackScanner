@@ -394,8 +394,16 @@ namespace LogAttackScanner
         }
     }
 
+    public class FileStat
+    {
+        public string Path, Error = "";
+        public long Lines, Parsed, Findings, Success;
+        public DateTime? First, Last;
+    }
+
     public class ScanResult
     {
+        public List<FileStat> FileStats = new List<FileStat>();
         public List<Finding> Findings = new List<Finding>();
         public Dictionary<string, IpStat> Ips = new Dictionary<string, IpStat>();
         public Dictionary<Rule, RuleStat> Stats = new Dictionary<Rule, RuleStat>();
@@ -571,7 +579,7 @@ namespace LogAttackScanner
                 }
                 else if (File.Exists(p)) list.Add(p);
             }
-            return list.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            return list.Select(x => { try { return Path.GetFullPath(x); } catch { return x; } }).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         static Outcome Judge(int s)
@@ -590,6 +598,8 @@ namespace LogAttackScanner
             if (h != null) h(pct, msg);
         }
 
+        FileStat cur;
+
         public ScanResult Run(IList<string> files)
         {
             var r = new ScanResult();
@@ -603,6 +613,10 @@ namespace LogAttackScanner
             {
                 if (Cancel) break;
                 r.Files.Add(file);
+                var fst = new FileStat();
+                fst.Path = file;
+                r.FileStats.Add(fst);
+                cur = fst;
                 var parser = new LogParser();
                 long len = 0;
                 try
@@ -617,6 +631,7 @@ namespace LogAttackScanner
                         {
                             ln++;
                             r.Lines++;
+                            fst.Lines++;
                             LogEntry e = null;
                             try { e = parser.Parse(line); } catch { }
                             if (e != null) Process(r, e, file, ln);
@@ -631,6 +646,7 @@ namespace LogAttackScanner
                 }
                 catch (Exception ex)
                 {
+                    fst.Error = ex.Message;
                     Report(lastPct < 0 ? 0 : lastPct, Path.GetFileName(file) + ": " + ex.Message);
                 }
                 done += len;
@@ -671,6 +687,12 @@ namespace LogAttackScanner
         void Process(ScanResult r, LogEntry e, string file, long ln)
         {
             r.Parsed++;
+            cur.Parsed++;
+            if (e.Time.HasValue)
+            {
+                if (!cur.First.HasValue || e.Time < cur.First) cur.First = e.Time;
+                if (!cur.Last.HasValue || e.Time > cur.Last) cur.Last = e.Time;
+            }
             if (e.Time.HasValue)
             {
                 if (!r.First.HasValue || e.Time < r.First) r.First = e.Time;
@@ -730,6 +752,8 @@ namespace LogAttackScanner
                 rs.Ips.Add(e.Ip);
                 if (f.Outcome == Outcome.Success) rs.Success++;
                 r.TotalFindings++;
+                cur.Findings++;
+                if (f.Outcome == Outcome.Success && rule.Severity >= Sev.Medium) cur.Success++;
 
                 st.Rules.Add(rule);
                 if ((int)rule.Severity > st.MaxSev) st.MaxSev = (int)rule.Severity;
@@ -1015,9 +1039,20 @@ namespace LogAttackScanner
                 sb.Append("</table>");
             }
 
-            sb.Append("<h2>").Append(H(T("ไฟล์ที่สแกน", "Files scanned"))).Append("</h2><ul class='mono'>");
-            foreach (var f in r.Files.Take(500)) sb.Append("<li>").Append(H(f)).Append("</li>");
-            sb.Append("</ul><p class='muted'>").Append(H(T("ผลนี้มาจากการตรวจด้วย pattern อาจมี false positive และ log ไม่บันทึก POST body ให้ใช้ประกอบการตรวจสอบ ไม่ใช่ข้อสรุปสุดท้าย",
+            sb.Append("<h2>").Append(H(T("ไฟล์ที่สแกน (" + r.FileStats.Count + " ไฟล์)", "Files scanned (" + r.FileStats.Count + ")"))).Append("</h2>")
+              .Append("<table><tr><th>").Append(H(T("ไฟล์", "File"))).Append("</th><th>").Append(H(T("บรรทัด", "Lines"))).Append("</th><th>")
+              .Append(H(T("Request ที่อ่านได้", "Parsed"))).Append("</th><th>").Append(H(T("รายการที่พบ", "Findings"))).Append("</th><th>")
+              .Append(H(T("อาจสำเร็จ", "Possibly succeeded"))).Append("</th><th>").Append(H(T("ช่วงเวลา", "Time range"))).Append("</th></tr>");
+            foreach (var fs in r.FileStats.Take(1000))
+            {
+                sb.Append("<tr><td class='mono'>").Append(H(fs.Path));
+                if (fs.Error.Length > 0) sb.Append("<br><span class='succ'>").Append(H(T("อ่านไม่ได้: ", "Read error: ") + fs.Error)).Append("</span>");
+                else if (fs.Lines > 0 && fs.Parsed == 0) sb.Append("<br><span class='muted'>").Append(H(T("ไม่พบรูปแบบ log ที่รองรับ", "No supported log format found"))).Append("</span>");
+                sb.Append("</td><td>").Append(fs.Lines.ToString("N0")).Append("</td><td>").Append(fs.Parsed.ToString("N0")).Append("</td><td>")
+                  .Append(fs.Findings.ToString("N0")).Append("</td><td").Append(fs.Success > 0 ? " class='succ'" : "").Append(">").Append(fs.Success.ToString("N0"))
+                  .Append("</td><td>").Append(H(Ts(fs.First) + " → " + Ts(fs.Last))).Append("</td></tr>");
+            }
+            sb.Append("</table><p class='muted'>").Append(H(T("ผลนี้มาจากการตรวจด้วย pattern อาจมี false positive และ log ไม่บันทึก POST body ให้ใช้ประกอบการตรวจสอบ ไม่ใช่ข้อสรุปสุดท้าย",
                 "Results come from pattern matching and may include false positives; logs do not record POST bodies. Use this as a triage aid, not a final verdict."))).Append("</p>");
             sb.Append("</body></html>");
             return sb.ToString();
